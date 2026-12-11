@@ -727,24 +727,34 @@ function plYear(y, admin) {
   let h = `<table class="pl"><thead><tr class="mo"><th class="nm"></th>${months.map(x =>
     `<th colspan="${x.n}">${parse(x.m + '-01').toLocaleDateString('de-CH', { month: 'short' })}</th>`).join('')}${admin ? '<th></th>' : ''}</tr>
     <tr><th class="nm"></th>${weeks.map(mon => `<th class="${today() >= mon && today() <= addDays(mon, 6) ? 'tod' : ''}" title="${fmtRange(mon, addDays(mon, 6))}">${isoWeek(parse(mon))}</th>`).join('')}${admin ? '<th>Total</th>' : ''}</tr></thead><tbody>`;
-  for (const cat of CATS) {
-    const varies = Object.keys(S.monthLimits?.[cat] || {}).length > 0;
-    h += `<tr class="grp"><th class="nm" ${varies ? 'title="* je nach Monat anders"' : ''}>${cat} <small>max ${S.limits[cat] || 1}${varies ? '*' : ''}</small></th>${weeks.map(mon => {
-      let n = 0, over = false, at = false;
-      for (let i = 0; i < 7; i++) { const ds = addDays(mon, i), c = countOn(ds, cat), l = limitFor(cat, ds); n = Math.max(n, c); over ||= c > l; at ||= c > 0 && c === l; }
-      return `<td class="${over ? 'over' : at ? 'at' : ''}">${n || ''}</td>`; }).join('')}${admin ? '<td></td>' : ''}</tr>`;
-    for (const e of plEmployees(cat)) {
+  const row = (e, name) => {
       const b = balance(e.id, y);
-      h += `<tr>${plName(e, admin)}${weeks.map(mon => {
+      return `<tr>${name}${weeks.map(mon => {
         const rs = S.requests.filter(r => r.employee_id === e.id && r.status !== 'abgelehnt' && overlaps(r, mon, addDays(mon, 6)));
         if (!rs.length) return '<td></td>';
         const n = rs.reduce((sum, r) => { const k = workDays(r.start_date > mon ? r.start_date : mon, r.end_date < addDays(mon, 6) ? r.end_date : addDays(mon, 6));
           return sum + (admin ? ft(k, e.id) : k); }, 0);
         const open = rs.some(r => r.status === 'offen'), kinds = new Set(rs.map(r => r.kind));
         const kc = kinds.size === 1 ? KINDS[[...kinds][0]]?.cls || '' : '';   // Farbe nur, wenn die Woche nur eine Art enthält
-        return `<td><button class="wk ${cat}${open ? ' offen' : ''}${kc}" data-action="plWeek" data-d="${addDays(mon, 3)}" title="${fmtRange(mon, addDays(mon, 6))}">${fmtD(n)}</button></td>`;
+        return `<td><button class="wk ${e.category}${open ? ' offen' : ''}${kc}" data-action="plWeek" data-d="${addDays(mon, 3)}" title="${fmtRange(mon, addDays(mon, 6))}">${fmtD(n)}</button></td>`;
       }).join('')}${admin ? `<td class="tot">${fmtD(b.appr + b.open)}${b.total != null ? ` / ${fmtD(b.total)}` : ''}</td>` : ''}</tr>`;
-    }
+  };
+  // Festangestellte pro Kategorie (mit Limit), Stundenlöhner als eigene Gruppe ohne Limit
+  for (const cat of CATS) {
+    const varies = Object.keys(S.monthLimits?.[cat] || {}).length > 0;
+    h += `<tr class="grp"><th class="nm" ${varies ? 'title="* je nach Monat anders"' : ''}>${cat} <small>max ${S.limits[cat] || 1}${varies ? '*' : ''}</small></th>${weeks.map(mon => {
+      let n = 0, over = false, at = false;
+      for (let i = 0; i < 7; i++) { const ds = addDays(mon, i), c = countOn(ds, cat), l = limitFor(cat, ds); n = Math.max(n, c); over ||= c > l; at ||= c > 0 && c === l; }
+      return `<td class="${over ? 'over' : at ? 'at' : ''}">${n || ''}</td>`; }).join('')}${admin ? '<td></td>' : ''}</tr>`;
+    for (const e of plEmployees(cat).filter(e => !e.hourly)) h += row(e, plName(e, admin));
+  }
+  const hourly = CATS.flatMap(plEmployees).filter(e => e.hourly).sort((a, b) => a.name.localeCompare(b.name, 'de'));
+  if (hourly.length) {
+    h += `<tr class="grp"><th class="nm" title="Stundenlöhner – zählen nicht zum Limit">Stundenlohn</th>${weeks.map(mon => {
+      let n = 0;
+      for (let i = 0; i < 7; i++) n = Math.max(n, (S.dayMap.get(addDays(mon, i)) || []).filter(r => emp(r.employee_id)?.hourly).length);
+      return `<td>${n || ''}</td>`; }).join('')}${admin ? '<td></td>' : ''}</tr>`;
+    for (const e of hourly) h += row(e, `<th class="nm" title="${esc(e.name)} · ${e.category}">${esc(e.name)} <small>${e.category}</small></th>`);
   }
   return h + '</tbody></table>';
 }
